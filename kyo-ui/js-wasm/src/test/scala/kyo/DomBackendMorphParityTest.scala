@@ -162,6 +162,14 @@ class DomBackendMorphParityTest extends kyo.test.Test[Any]:
         _.props("x.value") == "a"
     )
     morph(
+        "an attribute the id channel owns is not reconciled",
+        """<div id="x" class="a"></div>""",
+        """<div id="x" class="b" title="t"></div>""",
+        _ =>
+            el("x").__kyoOwn = scalajs.Dynamic.literal(`class` = true)
+            discard(el("x").setAttribute("class", "owned"))
+    )(o => o.html.contains("""class="owned"""") && o.html.contains("""title="t""""))
+    morph(
         "a js property the render no longer sets goes back to what it was",
         """<input id="x" type="checkbox">""",
         """<input id="x" type="checkbox">""",
