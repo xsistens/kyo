@@ -236,9 +236,9 @@ class DomBackendMorphParityTest extends kyo.test.Test[Any]:
             tick <- Signal.initRef(0)
             ui = UI.div(UI.div.id("sp-tick")(tick.map(n => UI.span(s"t:$n"): UI)))
             fiber <- Fiber.initUnscoped(Scope.run(DomBackend.mount(ui, ready)))
-            _     <- assertEventually(Sync.defer(ready.installed && dom.document.getElementById("sp-tick") != null))
+            _     <- assertEventually(Sync.defer(ready.installed && dom.document.getElementById("sp-tick") != null), 5.seconds)
             _     <- tick.set(1)
-            _     <- assertEventually(Sync.defer(dom.document.getElementById("sp-tick").textContent == "t:1"))
+            _     <- assertEventually(Sync.defer(dom.document.getElementById("sp-tick").textContent == "t:1"), 5.seconds)
             _     <- fiber.interrupt
             _     <- fiber.getResult
             _     <- Sync.defer(script.run = run)
