@@ -525,7 +525,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
 
     "untrusted: a linked image with an unsafe link draws the image as its link alone" in {
         for html <- renderUntrusted("[![logo](kyo.png)](javascript:alert`1`)\n")
-        yield assert(html == """<p data-kyo-path="0"><a data-kyo-path="0.0" href="kyo.png" target="_blank">logo</a></p>""")
+        yield assert(html == """<p><a data-kyo-path="0.0" href="kyo.png" target="_blank">logo</a></p>""")
     }
 
     "untrusted: http, https, fragment and relative links keep their href" in {
@@ -564,7 +564,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
         for html <- renderUntrusted(source)
         yield assert(
             html ==
-                """<p data-kyo-path="0"><a data-kyo-path="0.0" href="https://host" target="_blank">a</a> """ +
+                """<p><a data-kyo-path="0.0" href="https://host" target="_blank">a</a> """ +
                 """<a data-kyo-path="0.2" href="HTTPS://host" target="_blank">b</a> """ +
                 """<a data-kyo-path="0.4" href="//host" target="_blank">c</a> """ +
                 """<a data-kyo-path="0.6" href="/\host" target="_blank">d</a> """ +
@@ -576,7 +576,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
 
     "untrusted: a fragment link opens in place, at the prefixed id" in {
         for html <- renderUntrusted("[top](#top)\n")
-        yield assert(html == """<p data-kyo-path="0"><a data-kyo-path="0.0" href="#user-content-top">top</a></p>""")
+        yield assert(html == """<p><a data-kyo-path="0.0" href="#user-content-top">top</a></p>""")
     }
 
     "untrusted: no image is fetched, each is a link to its URL named by its alt text" in {
@@ -584,7 +584,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
         for html <- renderUntrusted(source)
         yield assert(
             html ==
-                """<p data-kyo-path="0"><a data-kyo-path="0.0" href="https://host/x.png" target="_blank">a</a> """ +
+                """<p><a data-kyo-path="0.0" href="https://host/x.png" target="_blank">a</a> """ +
                 """<a data-kyo-path="0.2" href="//host/x.png" target="_blank">b</a> """ +
                 """<a data-kyo-path="0.4" href="/\host/x.png" target="_blank">c</a> """ +
                 """<a data-kyo-path="0.6" href="/notifications" target="_blank">d</a> """ +
@@ -595,13 +595,13 @@ class MarkdownTest extends kyo.test.Test[Any]:
     "untrusted: an image with an empty alt text is named by its URL" in {
         for html <- renderUntrusted("![](https://host/x.png)\n")
         yield assert(
-            html == """<p data-kyo-path="0"><a data-kyo-path="0.0" href="https://host/x.png" target="_blank">https://host/x.png</a></p>"""
+            html == """<p><a data-kyo-path="0.0" href="https://host/x.png" target="_blank">https://host/x.png</a></p>"""
         )
     }
 
     "untrusted: a linked image is one link to the link's URL, named by the image's alt text" in {
         for html <- renderUntrusted("[![logo](https://host/x.png)](https://getkyo.io)\n")
-        yield assert(html == """<p data-kyo-path="0"><a data-kyo-path="0.0" href="https://getkyo.io" target="_blank">logo</a></p>""")
+        yield assert(html == """<p><a data-kyo-path="0.0" href="https://getkyo.io" target="_blank">logo</a></p>""")
     }
 
     "untrusted: a heading's id is user-content- before its slug, in the article and in the outline" in {
@@ -625,7 +625,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             assert(
                 html ==
                     """<h1 data-kyo-path="0" id="user-content-intro">Intro</h1>""" +
-                    """<p data-kyo-path="1"><a data-kyo-path="1.0" href="#user-content-intro">see</a></p>"""
+                    """<p><a data-kyo-path="1.0" href="#user-content-intro">see</a></p>"""
             )
         end for
     }
@@ -637,10 +637,10 @@ class MarkdownTest extends kyo.test.Test[Any]:
             assert(rendered.headings.map(_.id) == Chunk("intro"))
             assert(
                 html ==
-                    """<h1 data-kyo-path="0" id="intro">Intro</h1><p data-kyo-path="1">""" +
-                    """<img data-kyo-path="1.0" src="x.png" alt="a" /> <a data-kyo-path="1.2" href="https://host">b</a> """ +
+                    """<h1 data-kyo-path="0" id="intro">Intro</h1><p>""" +
+                    """<img src="x.png" alt="a" /> <a data-kyo-path="1.2" href="https://host">b</a> """ +
                     """<a data-kyo-path="1.4" href="#intro">c</a> """ +
-                    """<a data-kyo-path="1.6" href="https://getkyo.io"><img data-kyo-path="1.6.0" src="y.png" alt="d" /></a></p>"""
+                    """<a data-kyo-path="1.6" href="https://getkyo.io"><img src="y.png" alt="d" /></a></p>"""
             )
         end for
     }
@@ -656,11 +656,11 @@ class MarkdownTest extends kyo.test.Test[Any]:
         yield
             assert(
                 trusted ==
-                    """<p data-kyo-path="0">alpha !oops <span data-kyo-path="0.1" class="md-strong">bold</span> &lt;unfinished <a data-kyo-path="0.3" href="target">link</a></p>"""
+                    """<p>alpha !oops <span class="md-strong">bold</span> &lt;unfinished <a data-kyo-path="0.3" href="target">link</a></p>"""
             )
             assert(
                 untrusted ==
-                    """<p data-kyo-path="0">alpha !oops <span data-kyo-path="0.1" class="md-strong">bold</span> &lt;unfinished <a data-kyo-path="0.3" href="target" target="_blank">link</a></p>"""
+                    """<p>alpha !oops <span class="md-strong">bold</span> &lt;unfinished <a data-kyo-path="0.3" href="target" target="_blank">link</a></p>"""
             )
         end for
     }
@@ -677,7 +677,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
                 trusted   <- renderMd(source)
                 untrusted <- renderUntrusted(source)
             yield
-                assert(trusted == s"""<p data-kyo-path="0">$expected</p>""")
+                assert(trusted == s"""<p>$expected</p>""")
                 assert(untrusted == trusted)
         }
     }
@@ -688,7 +688,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">$source</p>""")
+            assert(trusted == s"""<p>$source</p>""")
             assert(untrusted == trusted)
         end for
     }
@@ -699,7 +699,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">$source</p>""")
+            assert(trusted == s"""<p>$source</p>""")
             assert(untrusted == trusted)
         end for
     }
@@ -710,7 +710,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">$source</p>""")
+            assert(trusted == s"""<p>$source</p>""")
             assert(untrusted == trusted)
         end for
     }
@@ -721,7 +721,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">${("&lt; " * 500000).trim}</p>""")
+            assert(trusted == s"""<p>${("&lt; " * 500000).trim}</p>""")
             assert(untrusted == trusted)
         end for
     }
@@ -732,7 +732,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">$source</p>""")
+            assert(trusted == s"""<p>$source</p>""")
             assert(untrusted == trusted)
         end for
     }
@@ -758,7 +758,7 @@ class MarkdownTest extends kyo.test.Test[Any]:
             trusted   <- renderMd(source)
             untrusted <- renderUntrusted(source)
         yield
-            assert(trusted == s"""<p data-kyo-path="0">$source</p>""")
+            assert(trusted == s"""<p>$source</p>""")
             assert(untrusted == trusted)
         end for
     }
