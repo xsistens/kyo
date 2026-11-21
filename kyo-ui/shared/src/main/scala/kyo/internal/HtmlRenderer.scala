@@ -39,6 +39,83 @@ private[kyo] object HtmlRenderer:
             ReactiveRegion.BoundaryMode.Suppress
         )
 
+    /** Whether `ui` paints as exactly ONE element carrying its own `data-kyo-path`, which is what makes a row
+      * addressable by key.
+      *
+      * A structural command names rows BY KEY, so a row that paints as several roots or as none has nothing for a
+      * key to name: a fragment paints its children under sub-paths, text and raw HTML carry no path at all, and a
+      * region paints a marker pair whose identity is its range id rather than the row path. Answering this without
+      * rendering is what lets the gate sit before the op is chosen, which a wire needs: the in-process path can
+      * look at the live DOM and change its mind, but once the untouched rows are left out of a frame the client
+      * has nothing to rebuild them from.
+      *
+      * A total match with no `case _`: a new UI node has to be answered here as well as in [[renderTo]], and a
+      * default would answer it silently and wrongly.
+      */
+    private[kyo] def paintsAsKeyedRoot(ui: UI): Boolean =
+        ui match
+            case KeyedChild(_, child) => paintsAsKeyedRoot(child)
+            case _: Element           => true
+            case _: Fragment[?]       => false
+            case _: Text              => false
+            case _: RawHtml           => false
+            case _: StyleElement      => false
+            case _: Reactive[?]       => false
+            case _: Foreach[?, ?]     => false
+            case _: Mounted           => false
+    end paintsAsKeyedRoot
+
+    /** Render ONE keyed row of a list region, exactly as the region's own render would have placed it.
+      *
+      * A list patch renders the rows that changed and nothing else, so it needs the row alone rather than the
+      * region around it: same path (`path :+ key`), same identity (`context.child(key)`), same namespace and
+      * parent context the enclosing host imposes, and no boundary markers of the region's own. What comes back is
+      * therefore byte-identical to the slice the whole-list render would have produced for that row, which is
+      * what lets the reconciliation match it against the live row by key.
+      */
+    private[kyo] def renderRow(
+        ui: UI,
+        path: Seq[String],
+        context: ReactiveRegion.RegionIdentity,
+        host: ReactiveRegion.RenderHost
+    )(using Frame): String < Sync =
+        renderRowInto(ui, path, context, host, Absent)
+
+    /** [[renderRow]] plus the pseudo-state rules the row introduced, for the transport that has to ship them. */
+    private[kyo] def renderRowWithCss(
+        ui: UI,
+        path: Seq[String],
+        context: ReactiveRegion.RegionIdentity,
+        host: ReactiveRegion.RenderHost
+    )(using Frame): (String, Chunk[(String, String)]) < Sync =
+        val css = new CssCollector
+        renderRowInto(ui, path, context, host, Present(css)).map(html => (html, Chunk.from(css)))
+    end renderRowWithCss
+
+    private def renderRowInto(
+        ui: UI,
+        path: Seq[String],
+        context: ReactiveRegion.RegionIdentity,
+        host: ReactiveRegion.RenderHost,
+        cssRules: Maybe[CssCollector]
+    )(using Frame): String < Sync =
+        val sb                         = new StringBuilder
+        val (namespace, parentContext) = host match
+            case _: ReactiveRegion.RenderHost.HtmlTableBody =>
+                (ReactiveRegion.Namespace.Html, ReactiveRegion.ParentContext.Other)
+            case other => (ReactiveRegion.namespace(other), ReactiveRegion.contentParent(other))
+        renderTo(
+            sb,
+            ui,
+            path.toVector,
+            context,
+            namespace,
+            cssRules,
+            parentContext,
+            ReactiveRegion.BoundaryMode.Emit
+        ).andThen(sb.toString)
+    end renderRowInto
+
     private[kyo] def renderRegion(
         ui: UI,
         path: Seq[String],
@@ -1266,8 +1343,9 @@ private[kyo] object HtmlRenderer:
           |// The morph lives in MorphScript: both clients run that one walk over their own hooks.
           |var __kyoMorph=(function(h){
           |""".stripMargin + MorphScript.js +
-            """})({syncField:__kyoSyncField,beginAnimations:ba,guardAttached:false,portalTwin:__kyoPortalTwin});
-          |var __kyoMorphRun=__kyoMorph.run,__kyoSpanId=__kyoMorph.spanId;
+            """})({syncField:__kyoSyncField,portalTwin:__kyoPortalTwin,beginAnimations:ba,guardAttached:false,
+          |  listBefore:__kyoListBefore,listAfter:__kyoListAfter});
+          |var __kyoMorphRun=__kyoMorph.run,__kyoSpanId=__kyoMorph.spanId,__kyoLogicalNext=__kyoMorph.logicalNext,__kyoEachSpanNode=__kyoMorph.eachSpanNode;
           |// Nested ranges reconcile as logical children, so a region containing another region morphs like any other;
           |// kyoRangeReplace re-reads the live markers afterwards and hands the registry what is actually there.
           |function kyoRangeMorph(endpoints,fragment){
@@ -1278,7 +1356,12 @@ private[kyo] object HtmlRenderer:
           |// survived and clones or drops the rest, so the registry cannot be updated from the payload the way the
           |// wholesale path does it. Twin of rescanRange in DomReactiveRegions.
           |function kyoRangeRescan(id,endpoints){
-          |  var found=new Map(),open=[];
+          |  var found=new Map();__kyoRangeScanRun(id,endpoints.start.nextSibling,endpoints.end,found);return found;
+          |}
+          |// The ranges of the sibling run [first,until) into found, nested ones included. Twin of scanSiblings in
+          |// DomReactiveRegions.
+          |function __kyoRangeScanRun(id,first,until,found){
+          |  var open=[];
           |  function visit(node){
           |    var sid=__kyoSpanId(node);
           |    if(sid!==null)open.push({id:sid,node:node});
@@ -1289,10 +1372,65 @@ private[kyo] object HtmlRenderer:
           |    var child=node.firstChild;
           |    while(child){var next=child.nextSibling;visit(child);child=next;}
           |  }
-          |  var n=endpoints.start.nextSibling;
-          |  while(n&&n!==endpoints.end){var next=n.nextSibling;visit(n);n=next;}
+          |  var n=first;
+          |  while(n&&n!==until){var next=n.nextSibling;visit(n);n=next;}
           |  if(open.length)kyoRangeFail("start marker has no end after morphing "+id+": "+open[open.length-1].id);
-          |  return found;
+          |}
+          |// Every range id opening at or under node. Twin of collectStartIds in DomReactiveRegions.
+          |function __kyoCollectStartIds(node,into){
+          |  var sid=__kyoSpanId(node);if(sid!==null)into.push(sid);
+          |  for(var child=node.firstChild;child;child=child.nextSibling)__kyoCollectStartIds(child,into);
+          |}
+          |// The server's list patch: the registry lookup and its account of the patch around the walk in MorphScript. ReactiveUI refused the
+          |// emission already if the rows are not addressable by key, so there is nothing to fall back to: a frame that left the untouched
+          |// rows out gives us nothing to rebuild them from, and a row the live range does not hold is a protocol error.
+          |function __kyoApplyList(id,keys,changedHtml){
+          |  if(!kyoRangeId(id))kyoRangeFail("malformed replacement id: "+id);
+          |  if(!__kyoRanges)kyoRangeFail("registry is closed");
+          |  var endpoints=__kyoRanges.get(id);
+          |  if(!endpoints)kyoRangeFail("unknown id: "+id);
+          |  if(kyoRangeMarker(endpoints.start,"kyo-rs:")!==id||endpoints.end.data!=="kyo-re:"+id)kyoRangeFail("markers are corrupted: "+id);
+          |  var parent=endpoints.start.parentNode;
+          |  if(!parent||parent!==endpoints.end.parentNode)kyoRangeFail("anchors are no longer siblings: "+id);
+          |  var range=document.createRange();range.setStartAfter(endpoints.start);range.setEndBefore(endpoints.end);
+          |  var fragment=changedHtml.length?range.createContextualFragment(changedHtml):null;
+          |  var prefix=__kyoRangeIdPath(id);if(prefix===null)prefix="";
+          |  var full=[],i;
+          |  for(i=0;i<keys.length;i++)full.push(prefix.length?prefix+"."+keys[i]:keys[i]);
+          |  // The registry follows the patch as DomReactiveRegions.PatchScope does: the ranges of every row leaving or repainted are retired
+          |  // before anything moves (a morph may drop markers, and a dropped marker's id is unreadable afterwards), and the ranges standing
+          |  // where a row was painted or inserted are read right after.
+          |  var retired=[],found=new Map();
+          |  var scope={
+          |    retire:function(node){__kyoEachSpanNode(node,function(n){__kyoCollectStartIds(n,retired);});},
+          |    placed:function(first,until){__kyoRangeScanRun(id,first,until,found);},
+          |    finish:function(){for(var r=0;r<retired.length;r++)__kyoRanges.delete(retired[r]);found.forEach(function(pair,key){__kyoRanges.set(key,pair);});}
+          |  };
+          |  if(!__kyoMorph.applyList({parent:parent,start:endpoints.start,end:endpoints.end,fragment:fragment},scope,full,null))
+          |    kyoRangeFail("row is neither retained nor rendered in "+id);
+          |}
+          |// What a list patch reads before anything moves. Focus spans the whole region: a retained row keeps its DOM, but moving it is a
+          |// remove and an insert, which blurs whatever it holds, so a pure reorder is precisely the case this must survive.
+          |function __kyoListBefore(target,disturbed,repainted){
+          |  var oldRoots=kyoRangeRoots(target.start,target.end),active=document.activeElement;
+          |  var inside=active&&active!==document.body&&kyoRangeContains(oldRoots,active);
+          |  return {
+          |    locator:inside?kyoRangeFocusLocator(oldRoots,active):null,
+          |    ss:inside&&typeof active.selectionStart==="number"?active.selectionStart:null,
+          |    se:inside&&typeof active.selectionEnd==="number"?active.selectionEnd:null,
+          |    oldEnter:kyoEnterPathsRoots(repainted),oldFocus:kyoFocusPathsRoots(repainted),
+          |    ghosts:kyoLeavePrepareRoots(disturbed,target.fragment?kyoLeavePathsRoots(kyoRangeFragmentRoots(target.fragment)):{})
+          |  };
+          |}
+          |// What a list patch does once the rows stand: the properties, focus and caret, enter and focus seeds, ghosts, portals, sweeps.
+          |function __kyoListAfter(state,target,touched){
+          |  var finalRoots=kyoRangeRoots(target.start,target.end),i;
+          |  for(i=0;i<finalRoots.length;i++)applyJsProps(finalRoots[i]);
+          |  var restored=kyoRangeResolveFocus(finalRoots,state.locator);
+          |  if(restored){restored.focus({preventScroll:true});if(state.ss!==null)kyoSetCaret(restored,state.ss,state.se);}
+          |  kyoSeedEnterRoots(touched,state.oldEnter);kyoSeedFocusRoots(touched,state.oldFocus);kyoSpawnGhosts(state.ghosts);
+          |  for(i=0;i<touched.length;i++)__kyoAdoptPortals(touched[i]);
+          |  __kyoRetireOrphanTwins();sweepFocusAuto();sweepScrollAuto(true);
           |}
           |// The topmost node above this one: the Document for anything attached, the detached subtree's own root
           |// otherwise. Two nodes share a tree exactly when this returns the same node for both. Twin of treeRoot
@@ -1437,6 +1575,8 @@ private[kyo] object HtmlRenderer:
         s"""var ws=null,__wsRetries=0,__wsGone=false,__live=false,__liveWaiters=[];
            |// Read-only test hook on the current socket; it follows each reconnect.
            |Object.defineProperty(window,"__kyoWs",{get:function(){return ws;},configurable:true});
+           |// Read-only test hook on the range registry, so a test can check that it names only markers in the document.
+           |Object.defineProperty(window,"__kyoRanges",{get:function(){return __kyoRanges;},configurable:true});
            |// Test hook: resolves once the session is live, at once when it already is. The first server frame is the only
            |// signal that the page can take an interaction, and no document readiness state carries it.
            |window.__kyoLive=function(){return __live?Promise.resolve(true):new Promise(function(r){__liveWaiters.push(r);});};
@@ -1517,7 +1657,10 @@ private[kyo] object HtmlRenderer:
            |    try{__dragRt.resolve(op.ResolveDrag.sessionId,op.ResolveDrag.decision);}catch(error){kyoClientError(error);}
            |  }else if(op.ReadDropFile||op.ReadDropDirectory||op.CancelDropRead){
            |    try{__dragRt.serveDropRead(op);}catch(error){kyoClientError(error);}
-           |  }else if(op.ReplaceRange){
+           |  }else if(op.PatchList){
+          |    try{__kyoApplyList(op.PatchList.regionId,op.PatchList.keys,op.PatchList.changed);}
+          |    catch(error){kyoClientError(error);}
+          |  }else if(op.ReplaceRange){
            |    try{kyoRangeReplace(op.ReplaceRange.regionId,op.ReplaceRange.html);}catch(error){kyoClientError(error);}
            |  }else if(op.Replace){
            |    var p=op.Replace.path.join(".");
