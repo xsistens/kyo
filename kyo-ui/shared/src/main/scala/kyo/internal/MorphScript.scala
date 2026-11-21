@@ -2,8 +2,8 @@ package kyo.internal
 
 /** The one implementation of the range morph, as JavaScript text both clients run.
   *
-  * A morph is a walk over the DOM with its decisions in the walk, so it cannot be data, and no translation from Scala to JavaScript exists in
-  * this build. The text is the single source: the body of a factory over `h`, the client's hooks, which answers what a
+  * A morph is a walk over the DOM with its decisions in the walk, so it cannot be data the way [[KeyPolicy]] is, and no translation from Scala
+  * to JavaScript exists in this build. The text is the single source: the body of a factory over `h`, the client's hooks, which answers what a
   * client calls. The server-push page installs it in its script; the browser mount builds it with `Function`. What differs between the
   * clients is only behind `h`: how a field's property is written, where a portal's twin is, how an animation starts and whether an
   * element's content can be an attach hook's. The hooks are written where their client lives, in [[HtmlRenderer]] and `DomBackend`.
