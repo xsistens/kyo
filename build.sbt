@@ -66,6 +66,11 @@ inThisBuild(List(
 
 ThisBuild / useConsoleForROGit := (baseDirectory.value / ".git").isFile
 
+// Scala Native's test-interface declares the strict version scheme, so sbt 2's eviction check fails the update of a
+// Native project whose tests use scalatest (3.2.20 wants 0.5.10, the 0.5.12 plugin adds 0.5.12). Its patch releases
+// are binary compatible, which early-semver says.
+ThisBuild / libraryDependencySchemes += "org.scala-native" % "test-interface_native0.5_3" % VersionScheme.EarlySemVer
+
 inThisBuild(ClassNameCheck.settings)
 
 Global / commands += Repeat.command
