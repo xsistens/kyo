@@ -3114,7 +3114,10 @@ lazy val `kyo-net` =
                         IO.copyFile(src, dest, preserveLastModified = true)
                     dest
                 }.distinct
-            }.taskValue
+            }.taskValue,
+            // Under sbt 2 the source jar maps the staged header three times (this generator and the FFI plugin's
+            // flat copy of both header dirs), and sbt 2 refuses a duplicate jar entry. The entries are identical.
+            Compile / packageSrc / mappings ~= (_.distinct)
         )
         .jsSettings(
             `js-settings`,
