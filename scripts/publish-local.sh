@@ -15,10 +15,10 @@ set -euo pipefail
 # reachable from HEAD, <sha9> the first nine hex digits of HEAD. It stages
 # the vendored natives for this host (BoringSSL, libaeron, DoltLite, SQLite)
 # with the scripts CI runs, then sbt runs
-# through scripts/sbt.sh with the publish role and publishes the whole kyoJVM
-# and kyoJS aggregates with packageDoc turned off. The publish counts only
-# when kyo-core of both platforms is in the Ivy directory at that version
-# without doc jars. The last line on stdout is the version line for a demo.
+# through scripts/sbt.sh with the publish role and publishes the whole kyoJVM,
+# kyoJS and kyoNative aggregates with packageDoc turned off. The publish counts
+# only when kyo-core of all three platforms is in the Ivy directory at that
+# version without doc jars. The last line on stdout is the version line for a demo.
 #
 # --prune keeps a version when its name, in double quotes, occurs in a build
 # definition (*.sbt, project/**/*.scala) at the tip of any local branch of a
@@ -31,12 +31,12 @@ set -euo pipefail
 #
 # KYO_IVY_LOCAL (default ~/.ivy2/local/io.getkyo) is where sbt publishes the
 # io.getkyo organisation; it must match sbt's Ivy home. KYO_DEMOS (default the
-# two demos under ~/Programming, separated by ":") lists the demo repos. Exit 0
+# three demos under ~/Programming, separated by ":") lists the demo repos. Exit 0
 # on success, 1 when publishing is refused or fails (sbt's own exit code when
 # sbt fails), 2 on a usage error or when --prune cannot read its inputs.
 
 IVY="${KYO_IVY_LOCAL:-$HOME/.ivy2/local/io.getkyo}"
-DEMOS="${KYO_DEMOS:-$HOME/Programming/kyo-apollo-examples:$HOME/Programming/kyo-ui-components}"
+DEMOS="${KYO_DEMOS:-$HOME/Programming/kyo-apollo-examples:$HOME/Programming/kyo-ui-components:$HOME/Programming/build-monitor}"
 
 # The scripts of .github/actions/stage-natives, in its order, for the host's os-arch.
 STAGE_SCRIPTS=(
@@ -96,13 +96,13 @@ publish() {
     scripts/sbt.sh publish \
         "set ThisBuild / version := \"$version\"" \
         "set ThisBuild / Compile / packageDoc / publishArtifact := false" \
-        kyoJVM/publishLocal kyoJS/publishLocal || rc=$?
+        kyoJVM/publishLocal kyoJS/publishLocal kyoNative/publishLocal || rc=$?
     if [ "$rc" != 0 ]; then
         say "sbt failed (exit $rc); nothing to put into a demo"; return "$rc"
     fi
 
     local module
-    for module in kyo-core_3 kyo-core_sjs1_3; do
+    for module in kyo-core_3 kyo-core_sjs1_3 kyo-core_native0.5_3; do
         if [ ! -d "$IVY/$module/$version" ]; then
             say "sbt left no $IVY/$module/$version"; return 1
         fi
@@ -113,7 +113,7 @@ publish() {
         say "sbt published doc jars: ${docs% }"; return 1
     fi
 
-    say "published $version for JVM and JS"
+    say "published $version for JVM, JS and Native"
     echo "val KyoVersion = \"$version\""
 }
 

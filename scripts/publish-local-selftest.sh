@@ -30,10 +30,11 @@ unset SBT_OPTS JAVA_OPTS JVM_OPTS
 
 STUB_BIN="$WORK/bin"
 mkdir -p "$STUB_BIN"
-# The sbt stand-in. It writes one argument per line to $SBT_LOG. On kyoJVM/publishLocal and
-# kyoJS/publishLocal it creates kyo-core of that platform under $KYO_IVY_LOCAL at the version of
-# the last `set ThisBuild / version`, with a docs/ directory when STUB_SBT_DOCS=1. It exits with
-# STUB_SBT_EXIT, and with STUB_SBT_EXIT set it publishes nothing. STUB_SBT_ONLY=jvm skips the JS publish.
+# The sbt stand-in. It writes one argument per line to $SBT_LOG. On kyoJVM/publishLocal,
+# kyoJS/publishLocal and kyoNative/publishLocal it creates kyo-core of that platform under
+# $KYO_IVY_LOCAL at the version of the last `set ThisBuild / version`, with a docs/ directory when
+# STUB_SBT_DOCS=1. It exits with STUB_SBT_EXIT, and with STUB_SBT_EXIT set it publishes nothing.
+# STUB_SBT_SKIP=<aggregate> (kyoJS, kyoNative) skips that aggregate's publish.
 cat > "$STUB_BIN/sbt" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$SBT_LOG"
@@ -43,9 +44,11 @@ for arg in "$@"; do
     case "$arg" in
         'set ThisBuild / version := "'*'"') version="${arg#*\"}"; version="${version%\"}" ;;
         kyoJVM/publishLocal) module=kyo-core_3 ;;
-        kyoJS/publishLocal) if [ "${STUB_SBT_ONLY:-}" = jvm ]; then continue; fi; module=kyo-core_sjs1_3 ;;
+        kyoJS/publishLocal) module=kyo-core_sjs1_3 ;;
+        kyoNative/publishLocal) module=kyo-core_native0.5_3 ;;
         *) continue ;;
     esac
+    if [ "${STUB_SBT_SKIP:-}/publishLocal" = "$arg" ]; then continue; fi
     case "$arg" in
         */publishLocal)
             mkdir -p "$KYO_IVY_LOCAL/$module/$version/jars" "$KYO_IVY_LOCAL/$module/$version/ivys"
@@ -193,26 +196,26 @@ sha9() { git -C "${2:-$REPO}" rev-parse "$1" | cut -c1-9; }
 publish_args() {
     printf '%s\n' "set ThisBuild / version := \"$1\"" \
         "set ThisBuild / Compile / packageDoc / publishArtifact := false" \
-        kyoJVM/publishLocal kyoJS/publishLocal
+        kyoJVM/publishLocal kyoJS/publishLocal kyoNative/publishLocal
 }
 
 echo "Running publish-local-selftest.sh..."
 
 # --- Publishing ---
 
-# 1. A clean Hauptlinie publishes JVM and JS at <prefix>+<sha9>-SNAPSHOT and ends with the demo's version line.
+# 1. A clean Hauptlinie publishes JVM, JS and Native at <prefix>+<sha9>-SNAPSHOT and ends with the demo's version line.
 new_case
 V="1.0.0-RC7+$(sha9 HEAD)-SNAPSHOT"
 run_publish
 expect 0 "a clean tree publishes and ends with the version line" \
     "sbt.sh: role publish, $HEAP (runner memory 32768MB)" \
-    "publish-local: published $V for JVM and JS" \
+    "publish-local: published $V for JVM, JS and Native" \
     "val KyoVersion = \"$V\""
 mapfile -t ARGS < <(publish_args "$V")
-check "sbt sets the version, turns off doc jars and publishes both aggregates" sbt_args_are "${ARGS[@]}"
+check "sbt sets the version, turns off doc jars and publishes the three aggregates" sbt_args_are "${ARGS[@]}"
 check "the four natives are staged before sbt, in CI's order" staged_are "${STAGES[@]}"
-check "both platforms are in the Ivy directory at that version" \
-    test "$(ivy_listing)" = "$(printf '%s\n' "kyo-core_3/$V" "kyo-core_sjs1_3/$V")"
+check "the three platforms are in the Ivy directory at that version" \
+    test "$(ivy_listing)" = "$(printf '%s\n' "kyo-core_3/$V" "kyo-core_native0.5_3/$V" "kyo-core_sjs1_3/$V")"
 
 # 1a. The version line is the one for the given commit, not a prefix of a longer hash or another commit.
 new_case
@@ -257,7 +260,7 @@ V="1.0.0-RC7+$(sha9 HEAD "$REPO/.worktrees/exp-probe")-SNAPSHOT"
 run_publish "$REPO/.worktrees/exp-probe"
 expect 0 "an experiment worktree publishes its own HEAD" \
     "sbt.sh: role publish, $HEAP (runner memory 32768MB)" \
-    "publish-local: published $V for JVM and JS" \
+    "publish-local: published $V for JVM, JS and Native" \
     "val KyoVersion = \"$V\""
 
 # 2. Unclean trees: a modified file, a staged file, an untracked file. sbt never starts.
@@ -337,14 +340,16 @@ V="1.0.0-RC7+$(sha9 HEAD)-SNAPSHOT"
 STUB_SBT_DOCS=1 run_publish
 expect 1 "a publish that left doc jars fails" \
     "sbt.sh: role publish, $HEAP (runner memory 32768MB)" \
-    "publish-local: sbt published doc jars: $IVY/kyo-core_3/$V/docs $IVY/kyo-core_sjs1_3/$V/docs"
+    "publish-local: sbt published doc jars: $IVY/kyo-core_3/$V/docs $IVY/kyo-core_native0.5_3/$V/docs $IVY/kyo-core_sjs1_3/$V/docs"
 
-new_case
-V="1.0.0-RC7+$(sha9 HEAD)-SNAPSHOT"
-STUB_SBT_ONLY=jvm run_publish
-expect 1 "a publish that misses a platform fails" \
-    "sbt.sh: role publish, $HEAP (runner memory 32768MB)" \
-    "publish-local: sbt left no $IVY/kyo-core_sjs1_3/$V"
+for skipped in kyoJS:kyo-core_sjs1_3 kyoNative:kyo-core_native0.5_3; do
+    new_case
+    V="1.0.0-RC7+$(sha9 HEAD)-SNAPSHOT"
+    STUB_SBT_SKIP="${skipped%%:*}" run_publish
+    expect 1 "a publish that misses ${skipped%%:*} fails" \
+        "sbt.sh: role publish, $HEAP (runner memory 32768MB)" \
+        "publish-local: sbt left no $IVY/${skipped#*:}/$V"
+done
 
 # 5. Arguments other than none or --prune alone.
 for args in "--frobnicate" "--prune --prune" "''"; do
@@ -521,6 +526,22 @@ echo change >> "$REPO/README"
 run_prune ""
 check "--prune does not start sbt" sbt_not_started
 check "--prune runs in an unclean tree" test "$RC" = 0
+
+# 6f. Without KYO_DEMOS the demos are the three repos under ~/Programming, Build Monitor among
+# them: a version only Build Monitor names is kept.
+new_case
+demo_branch "$CASE_DIR/Programming/kyo-apollo-examples" main 'build.sbt=val KyoVersion = "1.0.0-RC7+aaaaaaaaa-SNAPSHOT"'
+demo_branch "$CASE_DIR/Programming/kyo-ui-components" main 'build.sbt=val KyoVersion = "1.0.0-RC7+aaaaaaaaa-SNAPSHOT"'
+demo_branch "$CASE_DIR/Programming/build-monitor" main 'build.sbt=val KyoVersion = "1.0.0-RC7+bbbbbbbbb-SNAPSHOT"'
+ivy_version kyo-core_3 1.0.0-RC7+aaaaaaaaa-SNAPSHOT 10
+ivy_version kyo-core_native0.5_3 1.0.0-RC7+bbbbbbbbb-SNAPSHOT 10
+OUT=$(cd "$REPO" && printf '' | env -u KYO_DEMOS HOME="$CASE_DIR" KYO_IVY_LOCAL="$IVY" "$SCRIPT" --prune 2>&1)
+RC=$?
+expect 0 "the default demos include Build Monitor" \
+    "Kept, named by a demo branch:" \
+    "  1.0.0-RC7+aaaaaaaaa-SNAPSHOT"$'\t'"1 module" \
+    "  1.0.0-RC7+bbbbbbbbb-SNAPSHOT"$'\t'"1 module" \
+    "Nothing falls."
 
 echo ""
 echo "publish-local-selftest.sh: $PASS/$TOTAL passed"
