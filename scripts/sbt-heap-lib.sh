@@ -41,11 +41,12 @@ sbt_heap_role_mb() {
         classnames) echo 16384 ;;
         # sbt 2 holds about 2 GB more than sbt 1 in the driver (settings, task results), so every compiling role gets 4 GB
         # more than under sbt 1 (compile, link 8 to 12 GB; docs, classnames, test-jvm 12 to 16 GB). The late test modules
-        # take 2.5 to 3 GB each while compiling; a full kyoJVM/Test/compile peaks near 10 GB live (2026-11-13).
+        # take 2.5 to 3 GB each while compiling; a full kyoJVM/Test/compile peaks near 10 GB live (2026-11-13). publish
+        # gets the same 4 GB (6 to 10 GB): at 6 GB kyoJVM/publishLocal ran out of heap writing the poms (2026-12-18).
         test-jvm)   echo 16384 ;;
         run)        echo 6144 ;;
         link)       echo 12288 ;;
-        publish)    echo 6144 ;;
+        publish)    echo 10240 ;;
         tool)       echo 3072 ;;
         *)          return 1 ;;
     esac
